@@ -1,5 +1,6 @@
 import { OrderStatus, RiderStatus } from "@golfeexpress/types";
 import { prisma } from "@/lib/prisma";
+import { riderPresenceCutoff } from "@/lib/riderPresence";
 
 /**
  * Interrupteurs de sécurisation de la capacité de livraison (voir échange
@@ -96,6 +97,9 @@ export async function getAvailableRidersCount(): Promise<number> {
   return prisma.rider.count({
     where: {
       isOnline: true,
+      // Exclut les livreurs "fantômes" (app fermée sans passage hors ligne) —
+      // voir riderPresence.ts. Même critère que l'affichage admin.
+      currentLocationUpdatedAt: { gte: riderPresenceCutoff() },
       status: RiderStatus.ACTIVE,
       orders: { none: { status: { in: [OrderStatus.RIDER_ASSIGNED, OrderStatus.PICKED_UP, OrderStatus.IN_DELIVERY] } } },
     },
@@ -103,5 +107,11 @@ export async function getAvailableRidersCount(): Promise<number> {
 }
 
 export async function getOnlineRidersCount(): Promise<number> {
-  return prisma.rider.count({ where: { isOnline: true, status: RiderStatus.ACTIVE } });
+  return prisma.rider.count({
+    where: {
+      isOnline: true,
+      currentLocationUpdatedAt: { gte: riderPresenceCutoff() },
+      status: RiderStatus.ACTIVE,
+    },
+  });
 }
