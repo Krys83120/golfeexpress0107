@@ -559,6 +559,11 @@ model Rider {
   /// fini leur dossier (idCardFront/idCardBack/iban encore vides, voir
   /// signup/route.ts). null = jamais relancé.
   lastDossierReminderAt DateTime? @map("last_dossier_reminder_at")
+  /// Date du dernier mail "des restaurants sont ouverts près de vous, restez
+  /// ou passez en ligne" envoyé depuis Admin > Livreurs (ajout du 06/12/2026,
+  /// demande de Krys). Sert d'anti-doublon : 1 mail par jour maximum par
+  /// livreur. null = jamais envoyé.
+  lastOpenRestaurantsMailAt DateTime? @map("last_open_restaurants_mail_at")
   /// @deprecated Conservé pour compatibilité avec l'ancien système de
   /// retrait manuel (voir Withdrawal), mais plus utilisé pour les nouveaux
   /// virements dès que stripePayoutsEnabled est true — voir stripeAccountId

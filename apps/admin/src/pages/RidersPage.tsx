@@ -4,6 +4,7 @@ import { RIDER_STATUS_LABELS, RIDER_VERIFICATION_STATUS_LABELS, ADMIN_VEHICLE_LA
 import { fetchAdminRiders, type AdminRiderRow } from "@/services/adminEntitiesApi";
 import { MapView, type MapPin } from "@/components/MapView";
 import { RiderDetailModal } from "@/components/RiderDetailModal";
+import { notifyRidersOpenRestaurants, type NotifyOpenRestaurantsResult } from "@/services/riderOpenRestaurantsApi";
 
 const REFRESH_INTERVAL_MS = 15000;
 
@@ -14,6 +15,38 @@ export function RidersPage() {
   const [error, setError] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [selectedRider, setSelectedRider] = useState<AdminRiderRow | null>(null);
+  // Mail "restaurants ouverts, restez ou passez en ligne" : aperçu (dryRun)
+  // -> confirmation -> envoi réel.
+  const [notifyPreview, setNotifyPreview] = useState<NotifyOpenRestaurantsResult | null>(null);
+  const [notifyDone, setNotifyDone] = useState<NotifyOpenRestaurantsResult | null>(null);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyError, setNotifyError] = useState<string | null>(null);
+
+  const previewNotify = async () => {
+    setNotifyBusy(true);
+    setNotifyError(null);
+    setNotifyDone(null);
+    try {
+      setNotifyPreview(await notifyRidersOpenRestaurants(true));
+    } catch (err) {
+      setNotifyError(err instanceof Error ? err.message : "Impossible de préparer l'envoi.");
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
+
+  const confirmNotify = async () => {
+    setNotifyBusy(true);
+    setNotifyError(null);
+    try {
+      setNotifyDone(await notifyRidersOpenRestaurants(false));
+      setNotifyPreview(null);
+    } catch (err) {
+      setNotifyError(err instanceof Error ? err.message : "Échec de l'envoi.");
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
 
   const load = useCallback(() => {
     fetchAdminRiders()
@@ -66,7 +99,57 @@ export function RidersPage() {
             {riders.length} livreurs · <span className="font-semibold text-golfe-green">{onlineRiders.length} en ligne</span>
           </p>
         </div>
+        <button
+          type="button"
+          onClick={previewNotify}
+          disabled={notifyBusy}
+          className="rounded-sm bg-golfe-green px-4 py-2 text-sm font-semibold text-nuit disabled:opacity-50"
+        >
+          {notifyBusy && !notifyPreview ? "Vérification..." : "📣 Prévenir les livreurs (restos ouverts)"}
+        </button>
       </div>
+
+      {notifyError && <div className="mb-4 rounded-sm bg-red-50 p-4 text-sm text-red-500">{notifyError}</div>}
+
+      {notifyPreview && (
+        <div className="mb-6 rounded bg-white p-5 shadow-sm" style={{ boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}>
+          <h3 className="font-heading text-base font-bold text-nuit">Prévenir les livreurs hors ligne</h3>
+          <p className="mt-2 text-sm text-nuit">
+            {notifyPreview.openRestaurantsCount} restaurant(s) ouvert(s) en ce moment.{" "}
+            <strong>{notifyPreview.recipientsCount} livreur(s)</strong> recevront un mail « restez ou passez en ligne ».
+          </p>
+          <p className="mt-1 text-xs text-gris">
+            Ignorés : {notifyPreview.alreadyNotifiedTodayCount} déjà prévenu(s) aujourd'hui (1 mail par jour max),{" "}
+            {notifyPreview.noRestaurantInSectorCount} sans restaurant ouvert dans leur secteur. Les livreurs déjà en ligne
+            ne reçoivent rien.
+          </p>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              onClick={confirmNotify}
+              disabled={notifyBusy || notifyPreview.recipientsCount === 0}
+              className="rounded-sm bg-golfe-green px-4 py-2 text-sm font-semibold text-nuit disabled:opacity-50"
+            >
+              {notifyBusy ? "Envoi en cours..." : `Envoyer à ${notifyPreview.recipientsCount} livreur(s)`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotifyPreview(null)}
+              disabled={notifyBusy}
+              className="rounded-sm border border-gris-light px-4 py-2 text-sm text-nuit"
+            >
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
+
+      {notifyDone && (
+        <div className="mb-6 rounded-sm bg-green-50 p-4 text-sm text-nuit">
+          ✅ {notifyDone.sentCount} mail(s) envoyé(s)
+          {notifyDone.failedCount > 0 ? ` · ${notifyDone.failedCount} échec(s)` : ""}.
+        </div>
+      )}
 
       <div className="mb-6 rounded bg-white p-5 shadow-sm" style={{ boxShadow: "0 2px 12px rgba(0,0,0,0.05)" }}>
         <div className="mb-4 flex items-center justify-between">
