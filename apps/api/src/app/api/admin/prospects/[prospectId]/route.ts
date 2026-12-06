@@ -35,6 +35,13 @@ const updateProspectSchema = z.object({
    * quel, traduit en convertedAt ci-dessous.
    */
   markConverted: z.boolean().optional(),
+  /**
+   * Champs virtuels du suivi d'envoi groupé (04/12/2026) : le commerce a
+   * répondu (exclu de tout envoi groupé) / un message Facebook lui a déjà
+   * été envoyé à la main. Traduits en respondedAt / facebookContactedAt.
+   */
+  markResponded: z.boolean().optional(),
+  markFacebookContacted: z.boolean().optional(),
 });
 
 /**
@@ -71,6 +78,15 @@ async function patchHandler(req: NextRequest, ctx: { params: { prospectId: strin
   if ("markConverted" in data) {
     data.convertedAt = data.markConverted ? new Date() : null;
     delete data.markConverted;
+  }
+
+  if ("markResponded" in data) {
+    data.respondedAt = data.markResponded ? new Date() : null;
+    delete data.markResponded;
+  }
+  if ("markFacebookContacted" in data) {
+    data.facebookContactedAt = data.markFacebookContacted ? new Date() : null;
+    delete data.markFacebookContacted;
   }
 
   const prospect = await prisma.prospect.update({ where: { id: existing.id }, data });

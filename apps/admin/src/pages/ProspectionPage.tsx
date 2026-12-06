@@ -17,6 +17,8 @@ import {
   Upload,
   MessageCircle,
   Image as ImageIcon,
+  Reply,
+  Send,
 } from "lucide-react";
 import { ProCategory } from "@golfeexpress/types";
 import type { Prospect } from "@golfeexpress/types";
@@ -29,12 +31,17 @@ import {
   annotateProspects,
   fetchLogosForProspects,
   setProspectConverted,
+  setProspectResponded,
+  setProspectFacebookContacted,
   importProspectsRows,
   type CreateProspectInput,
 } from "@/services/prospectsApi";
 import { downloadCsv } from "@/services/csvExport";
 import { parseCsv, mapCsvRowsToProspects } from "@/services/csvImport";
 import { ProspectEmailModal } from "@/components/ProspectEmailModal";
+import { BulkProspectEmailModal } from "@/components/BulkProspectEmailModal";
+import { ProspectFacebookQueueModal } from "@/components/ProspectFacebookQueueModal";
+import { planBulkEmail, planFacebookQueue } from "@/services/prospectCampaign";
 
 const CATEGORY_LABELS: Record<ProCategory, string> = {
   [ProCategory.RESTAURANT]: "Restaurant",
@@ -48,7 +55,7 @@ const CATEGORY_LABELS: Record<ProCategory, string> = {
   [ProCategory.AUTRE]: "Autre",
 };
 
-type StatusFilter = "all" | "not_sent" | "sent" | "opened" | "clicked" | "converted";
+type StatusFilter = "all" | "not_sent" | "facebook" | "sent" | "opened" | "clicked" | "responded" | "converted";
 type SortBy = "city" | "name";
 
 function formatDateShort(iso: string | null): string {
@@ -85,6 +92,8 @@ export function ProspectionPage() {
 
   const [emailModalProspect, setEmailModalProspect] = useState<Prospect | null>(null);
   const [formModalProspect, setFormModalProspect] = useState<Prospect | "new" | null>(null);
+  const [bulkEmailOpen, setBulkEmailOpen] = useState(false);
+  const [facebookQueueOpen, setFacebookQueueOpen] = useState(false);
 
   function load() {
     setLoading(true);
@@ -106,9 +115,11 @@ export function ProspectionPage() {
 
   function statusOf(p: Prospect): StatusFilter {
     if (p.convertedAt) return "converted";
+    if (p.respondedAt) return "responded";
     if (p.prospectingEmailClickedAt) return "clicked";
     if (p.prospectingEmailOpenedAt) return "opened";
     if (p.prospectingEmailSentAt) return "sent";
+    if (p.facebookContactedAt) return "facebook";
     return "not_sent";
   }
 
@@ -143,13 +154,19 @@ export function ProspectionPage() {
     const opened = prospects.filter((p) => p.prospectingEmailOpenedAt).length;
     const clicked = prospects.filter((p) => p.prospectingEmailClickedAt).length;
     const converted = prospects.filter((p) => p.convertedAt).length;
-    return { total, sent, opened, clicked, converted };
+    const responded = prospects.filter((p) => p.respondedAt).length;
+    const facebook = prospects.filter((p) => p.facebookContactedAt).length;
+    return { total, sent, opened, clicked, responded, facebook, converted };
   }, [prospects]);
+
+  // Compteurs de la campagne : mêmes règles que les fenêtres d'envoi groupé.
+  const bulkPlan = useMemo(() => planBulkEmail(filtered, prospects), [filtered, prospects]);
+  const facebookQueueCount = useMemo(() => planFacebookQueue(filtered, false).length, [filtered]);
 
   function handleExportCsv() {
     downloadCsv(
       "prospection-golfe-saint-tropez.csv",
-      ["Nom", "Ville", "Catégorie", "Email", "Téléphone", "Site web", "Fiche Google", "Page Facebook", "Envoyé le", "Ouvert le", "Cliqué le", "Inscrit le"],
+      ["Nom", "Ville", "Catégorie", "Email", "Téléphone", "Site web", "Fiche Google", "Page Facebook", "Envoyé le", "Ouvert le", "Cliqué le", "Facebook contacté le", "A répondu le", "Inscrit le"],
       filtered.map((p) => [
         p.businessName,
         p.city,
@@ -162,6 +179,8 @@ export function ProspectionPage() {
         formatDateShort(p.prospectingEmailSentAt),
         formatDateShort(p.prospectingEmailOpenedAt),
         formatDateShort(p.prospectingEmailClickedAt),
+        formatDateShort(p.facebookContactedAt),
+        formatDateShort(p.respondedAt),
         formatDateShort(p.convertedAt),
       ])
     );
@@ -272,6 +291,26 @@ export function ProspectionPage() {
     }
   }
 
+  /** Le commerce a répondu : exclu de tout envoi groupé (mail et Facebook). */
+  async function handleToggleResponded(p: Prospect) {
+    try {
+      const updated = await setProspectResponded(p.id, !p.respondedAt);
+      setProspects((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Échec de la mise à jour.");
+    }
+  }
+
+  /** Message Facebook envoyé à la main : coché pour ne jamais le refaire. */
+  async function handleToggleFacebook(p: Prospect) {
+    try {
+      const updated = await setProspectFacebookContacted(p.id, !p.facebookContactedAt);
+      setProspects((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Échec de la mise à jour.");
+    }
+  }
+
   async function handleDelete(p: Prospect) {
     if (!window.confirm(`Supprimer ${p.businessName} de la liste de prospection ?`)) return;
     try {
@@ -364,12 +403,43 @@ export function ProspectionPage() {
       )}
 
       {/* STATS */}
-      <div className="mb-6 grid grid-cols-5 gap-4">
+      <div className="mb-4 grid grid-cols-4 gap-4 lg:grid-cols-7">
         <StatBox label="Total" value={stats.total} />
         <StatBox label="Mails envoyés" value={stats.sent} icon={<Mail size={14} />} />
         <StatBox label="Ouverts" value={stats.opened} icon={<Eye size={14} />} />
         <StatBox label="Cliqués" value={stats.clicked} icon={<MousePointerClick size={14} />} />
+        <StatBox label="Facebook" value={stats.facebook} icon={<MessageCircle size={14} />} />
+        <StatBox label="Ont répondu" value={stats.responded} icon={<Reply size={14} />} />
         <StatBox label="Inscrits" value={stats.converted} icon={<CheckCircle2 size={14} />} accent="#2ECC71" />
+      </div>
+
+      {/* CAMPAGNE : envoi groupé (04/12/2026) */}
+      <div className="mb-6 flex flex-wrap items-center gap-3 rounded-sm bg-white p-4 shadow-sm">
+        <div className="mr-auto min-w-[260px]">
+          <p className="font-semibold text-nuit">Contacter tous les prospects d'un coup</p>
+          <p className="text-xs text-gris">
+            Ne touche que les commerces jamais contactés, pas inscrits et qui n'ont pas répondu. Les filtres ci-dessous
+            s'appliquent (ex. une seule ville).
+          </p>
+        </div>
+        <button
+          onClick={() => setBulkEmailOpen(true)}
+          disabled={loading || bulkPlan.eligible.length === 0}
+          title={bulkPlan.eligible.length === 0 ? "Personne à contacter par mail dans la liste actuelle" : undefined}
+          className="flex items-center gap-1.5 rounded-sm bg-nuit px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+        >
+          <Send size={16} />
+          Envoyer le mail à tous ({bulkPlan.eligible.length})
+        </button>
+        <button
+          onClick={() => setFacebookQueueOpen(true)}
+          disabled={loading}
+          title="Facebook interdit l'envoi automatique : file de messages à envoyer à la main, en 3 clics par commerce"
+          className="flex items-center gap-1.5 rounded-sm bg-[#1877F2] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+        >
+          <MessageCircle size={16} />
+          Messages Facebook ({facebookQueueCount})
+        </button>
       </div>
 
       {/* FILTRES */}
@@ -414,9 +484,11 @@ export function ProspectionPage() {
         >
           <option value="all">Tous les statuts</option>
           <option value="not_sent">Pas encore contacté</option>
+          <option value="facebook">Contacté sur Facebook</option>
           <option value="sent">Mail envoyé</option>
           <option value="opened">Mail ouvert</option>
           <option value="clicked">A cliqué</option>
+          <option value="responded">A répondu</option>
           <option value="converted">Inscrit ✅</option>
         </select>
         <select
@@ -561,7 +633,7 @@ export function ProspectionPage() {
                           title="Pas d'email connu -- contacter via Messenger, en étant connecté sur la page Facebook Do You Geckoo"
                           className="inline-flex items-center gap-1 text-[#1877F2] hover:underline"
                         >
-                          <MessageCircle size={13} /> Contacter sur Facebook
+                          <MessageCircle size={13} /> {p.facebookContactedAt ? "Page Facebook" : "Contacter sur Facebook"}
                         </a>
                       ) : (
                         <span className="text-orange-600">Email manquant</span>
@@ -569,7 +641,17 @@ export function ProspectionPage() {
                       {p.phone && <p className="text-xs text-gris">{p.phone}</p>}
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={status} sentAt={p.prospectingEmailSentAt} />
+                      <StatusBadge
+                        status={status}
+                        sentAt={p.prospectingEmailSentAt}
+                        facebookAt={p.facebookContactedAt}
+                        respondedAt={p.respondedAt}
+                      />
+                      {p.facebookContactedAt && status !== "facebook" && status !== "converted" && (
+                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#1877F2]">
+                          <MessageCircle size={11} /> Facebook le {formatDateShort(p.facebookContactedAt)}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1.5">
@@ -588,6 +670,38 @@ export function ProspectionPage() {
                         >
                           <CheckCircle2 size={14} />
                         </button>
+                        <button
+                          onClick={() => handleToggleResponded(p)}
+                          title={
+                            p.respondedAt
+                              ? "A répondu -- cliquer pour annuler ce marquage"
+                              : "Marquer comme « a répondu » : il ne sera plus jamais contacté (mail ou Facebook)"
+                          }
+                          className={
+                            p.respondedAt
+                              ? "flex h-8 w-8 items-center justify-center rounded-sm border border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100"
+                              : "flex h-8 w-8 items-center justify-center rounded-sm border border-gris-light text-nuit hover:bg-gris-light"
+                          }
+                        >
+                          <Reply size={14} />
+                        </button>
+                        {p.facebookUrl && (
+                          <button
+                            onClick={() => handleToggleFacebook(p)}
+                            title={
+                              p.facebookContactedAt
+                                ? "Message Facebook déjà envoyé -- cliquer pour annuler ce marquage"
+                                : "Marquer comme « contacté sur Facebook »"
+                            }
+                            className={
+                              p.facebookContactedAt
+                                ? "flex h-8 w-8 items-center justify-center rounded-sm border border-blue-200 bg-blue-50 text-[#1877F2] hover:bg-blue-100"
+                                : "flex h-8 w-8 items-center justify-center rounded-sm border border-gris-light text-[#1877F2] hover:bg-gris-light"
+                            }
+                          >
+                            <MessageCircle size={14} />
+                          </button>
+                        )}
                         <button
                           onClick={() => setEmailModalProspect(p)}
                           title="Envoyer un mail de prospection"
@@ -635,6 +749,31 @@ export function ProspectionPage() {
         />
       )}
 
+      {bulkEmailOpen && (
+        <BulkProspectEmailModal
+          visible={filtered}
+          all={prospects}
+          onClose={() => setBulkEmailOpen(false)}
+          onSent={(id, sentAt) =>
+            setProspects((prev) =>
+              prev.map((p) =>
+                p.id === id
+                  ? { ...p, prospectingEmailSentAt: sentAt, prospectingEmailOpenedAt: null, prospectingEmailClickedAt: null }
+                  : p
+              )
+            )
+          }
+        />
+      )}
+
+      {facebookQueueOpen && (
+        <ProspectFacebookQueueModal
+          visible={filtered}
+          onClose={() => setFacebookQueueOpen(false)}
+          onUpdated={(updated) => setProspects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))}
+        />
+      )}
+
       {formModalProspect && (
         <ProspectFormModal
           prospect={formModalProspect === "new" ? null : formModalProspect}
@@ -678,10 +817,28 @@ function StatBox({
 function StatusBadge({
   status,
   sentAt,
+  facebookAt,
+  respondedAt,
 }: {
   status: StatusFilter;
   sentAt: string | null;
+  facebookAt: string | null;
+  respondedAt: string | null;
 }) {
+  if (status === "responded") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-1 text-[11px] font-semibold text-orange-700">
+        <Reply size={12} /> A répondu{respondedAt ? ` le ${formatDateShort(respondedAt)}` : ""}
+      </span>
+    );
+  }
+  if (status === "facebook") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#1877F2]">
+        <MessageCircle size={12} /> Facebook le {formatDateShort(facebookAt)}
+      </span>
+    );
+  }
   if (status === "converted") {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2.5 py-1 text-[11px] font-semibold text-green-700">

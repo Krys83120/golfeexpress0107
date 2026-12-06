@@ -32,6 +32,10 @@ async function postHandler(req: NextRequest, ctx: { params: { prospectId: string
   const subject = typeof body?.subject === "string" ? body.subject.trim() : "";
   const introText = typeof body?.introText === "string" ? body.introText.trim() : "";
   const mode = body?.mode;
+  // force=true : renvoi volontaire depuis la modale d'un seul prospect (Krys
+  // a confirmé). Les envois groupés n'envoient JAMAIS force -- c'est le
+  // garde-fou serveur contre le double envoi (voir plus bas).
+  const force = body?.force === true;
   if (!subject || !introText) {
     throw new ApiError(400, "L'objet et le texte d'accroche sont requis.");
   }
@@ -63,6 +67,40 @@ async function postHandler(req: NextRequest, ctx: { params: { prospectId: string
   // mode === "send"
   if (!prospect.email) {
     throw new ApiError(400, "Ce prospect n'a pas encore d'email renseigné — complétez-le avant d'envoyer.");
+  }
+
+  // Garde-fous anti-doublon (04/12/2026, envoi groupé) -- 409 = « déjà
+  // fait », jamais une vraie erreur : le front le compte comme « ignoré ».
+  if (prospect.convertedAt) {
+    throw new ApiError(409, "Ce commerce est déjà inscrit : inutile de le démarcher.");
+  }
+  if (!force) {
+    if (prospect.respondedAt) {
+      throw new ApiError(409, "Ce commerce a déjà répondu : inutile de le relancer.");
+    }
+    if (prospect.prospectingEmailSentAt) {
+      throw new ApiError(
+        409,
+        `Un mail de prospection a déjà été envoyé à ce commerce le ${prospect.prospectingEmailSentAt.toLocaleDateString("fr-FR")}.`
+      );
+    }
+    // Même adresse sur une autre ligne (ex. enseigne avec plusieurs
+    // établissements) déjà contactée / répondue / inscrite.
+    const sameEmail = await prisma.prospect.findFirst({
+      where: {
+        id: { not: prospect.id },
+        email: { equals: prospect.email, mode: "insensitive" },
+        OR: [
+          { convertedAt: { not: null } },
+          { respondedAt: { not: null } },
+          { prospectingEmailSentAt: { not: null } },
+        ],
+      },
+      select: { businessName: true },
+    });
+    if (sameEmail) {
+      throw new ApiError(409, `Cette adresse a déjà été contactée via « ${sameEmail.businessName} ».`);
+    }
   }
   const { id: resendId } = await sendProspectingEmail(prospect.email, subject, emailData);
   const updated = await prisma.prospect.update({

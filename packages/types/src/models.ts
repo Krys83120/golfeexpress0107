@@ -691,6 +691,10 @@ export interface Prospect {
   /** ISO, rempli automatiquement dès l'inscription d'un Pro avec le même email. */
   convertedAt: string | null;
   convertedProId: string | null;
+  /** ISO, null si le commerce n'a pas répondu -- coché à la main, exclut le prospect des envois groupés. */
+  respondedAt: string | null;
+  /** ISO, null si aucun message Facebook n'a été envoyé (envoi toujours manuel via Messenger). */
+  facebookContactedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

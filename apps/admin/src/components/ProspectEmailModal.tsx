@@ -66,11 +66,16 @@ export function ProspectEmailModal({ prospect, onClose, onSent }: ProspectEmailM
       setError("Ce prospect n'a pas encore d'email renseigné — complétez-le avant d'envoyer.");
       return;
     }
-    if (!window.confirm(`Envoyer ce mail de prospection à ${prospect.businessName} (${prospect.email}) ?`)) return;
+    const alreadySent = prospect.prospectingEmailSentAt
+      ? `\n\nAttention : un mail lui a déjà été envoyé le ${new Date(prospect.prospectingEmailSentAt).toLocaleDateString("fr-FR")}. L'envoyer à nouveau ?`
+      : "";
+    const alreadyReplied = prospect.respondedAt ? "\n\nAttention : ce commerce a déjà répondu." : "";
+    if (!window.confirm(`Envoyer ce mail de prospection à ${prospect.businessName} (${prospect.email}) ?${alreadySent}${alreadyReplied}`)) return;
     setLoadingAction("send");
     setError(null);
     try {
-      const result = await sendProspectingEmailAction(prospect.id, { subject, introText, mode: "send" });
+      // force : envoi volontaire depuis la modale d'un seul commerce, déjà confirmé ci-dessus.
+      const result = await sendProspectingEmailAction(prospect.id, { subject, introText, mode: "send", force: true });
       if (result.sentAt) onSent(result.sentAt);
       onClose();
     } catch (err) {

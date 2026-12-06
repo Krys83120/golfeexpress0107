@@ -60,12 +60,36 @@ export async function setProspectConverted(prospectId: string, converted: boolea
   return data.prospect;
 }
 
+/** PATCH markResponded -- le commerce a répondu : il est exclu de tout envoi groupé (mail ou Facebook). */
+export async function setProspectResponded(prospectId: string, responded: boolean): Promise<Prospect> {
+  const data = await apiFetch<{ prospect: Prospect }>(`/api/admin/prospects/${prospectId}`, {
+    method: "PATCH",
+    body: { markResponded: responded },
+  });
+  return data.prospect;
+}
+
+/** PATCH markFacebookContacted -- message Messenger envoyé à la main (aucun envoi automatique possible côté Facebook). */
+export async function setProspectFacebookContacted(prospectId: string, contacted: boolean): Promise<Prospect> {
+  const data = await apiFetch<{ prospect: Prospect }>(`/api/admin/prospects/${prospectId}`, {
+    method: "PATCH",
+    body: { markFacebookContacted: contacted },
+  });
+  return data.prospect;
+}
+
 export type ProspectingEmailMode = "preview" | "test" | "send";
 
-/** POST /api/admin/prospects/[prospectId]/send-email */
+/**
+ * POST /api/admin/prospects/[prospectId]/send-email
+ *
+ * `force` : renvoi volontaire d'un seul prospect déjà contacté (modale
+ * individuelle). L'envoi groupé ne l'utilise jamais -- l'API répond alors
+ * 409 si le commerce est déjà contacté, a répondu ou est inscrit.
+ */
 export async function sendProspectingEmailAction(
   prospectId: string,
-  body: { subject: string; introText: string; mode: ProspectingEmailMode }
+  body: { subject: string; introText: string; mode: ProspectingEmailMode; force?: boolean }
 ): Promise<{ html?: string; sent?: boolean; to?: string; sentAt?: string }> {
   return apiFetch(`/api/admin/prospects/${prospectId}/send-email`, { method: "POST", body });
 }

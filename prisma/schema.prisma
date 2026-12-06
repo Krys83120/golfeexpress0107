@@ -1671,6 +1671,16 @@ model Prospect {
   convertedAt   DateTime? @map("converted_at")
   convertedProId String?  @map("converted_pro_id")
 
+  /// Envoi groupé (04/12/2026, demande de Krys : ne pas relancer ceux qui ont
+  /// déjà répondu ni contacter deux fois le même commerce). respondedAt =
+  /// le commerce a répondu (mail, Facebook, téléphone...) -- coché à la main
+  /// depuis Admin > Prospection, exclut le prospect de tout envoi groupé.
+  /// facebookContactedAt = message Messenger déjà envoyé à la main (aucun
+  /// envoi automatique possible côté Facebook) -- sert à ne pas le refaire.
+  /// Colonnes ajoutées par add_prospect_followup_tracking.sql (à lancer dans Supabase).
+  respondedAt         DateTime? @map("responded_at")
+  facebookContactedAt DateTime? @map("facebook_contacted_at")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
