@@ -265,7 +265,7 @@ export function LaunchPopup() {
       { title: "Livreurs", desc: "5 € minimum la course, rejoignez le début de l'aventure", href: "https://livreur.doyougeckoo.fr/?mode=signup", icon: "/app-icon-livreur.png", external: true },
       { title: "Clients", desc: "Installez l'appli, l'ouverture approche", href: "https://commander.doyougeckoo.fr/?install=1", icon: "/app-icon-client.png", external: true },
     ],
-    note: "Aucun abonnement pour commencer. Commission de 21 % en formule gratuite, 15 % en Premium.",
+    note: "Aucun abonnement pour commencer. Commission de 21 % en formule gratuite, 18 % en Premium, 15 % en Premium+.",
     secondary: { label: "Découvrir le site", href: "/#presentation" },
   };
 

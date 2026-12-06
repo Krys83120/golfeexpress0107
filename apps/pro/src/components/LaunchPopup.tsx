@@ -257,7 +257,7 @@ export function LaunchPopup() {
     bullets: [
       "Créez votre compte et votre boutique",
       "Ajoutez vos produits et leurs photos pour être visible dès le départ",
-      "Aucun abonnement pour commencer : commission de 21 %, 15 % en Premium",
+      "Aucun abonnement pour commencer : commission de 21 %, 18 % en Premium, 15 % en Premium+",
     ],
     bulletColor: YELLOW,
     primary: { label: "Créer mon compte commerçant", href: "/?mode=signup" },
