@@ -5,6 +5,12 @@ import { useRiderSessionStore } from "@/store/useRiderSessionStore";
 
 const UPDATE_INTERVAL_MS = 15000; // 15s — cohérent avec le rafraîchissement de la carte admin
 const MIN_DISTANCE_METERS = 20; // évite de spammer l'API si le livreur est à l'arrêt
+// Heartbeat : tant que l'app est ouverte et en ligne, on renvoie la dernière
+// position connue toutes les 60 s même si le livreur ne bouge pas. Sans ça,
+// un livreur immobile (en attente d'une commande) n'enverrait plus rien et
+// l'admin ne pourrait pas le distinguer d'un livreur dont l'app est fermée
+// (qui, lui, doit apparaître "Hors ligne" — voir apps/api/src/lib/riderPresence.ts).
+const HEARTBEAT_INTERVAL_MS = 60000;
 
 /**
  * Tant que le livreur est en ligne, suit sa position GPS et l'envoie
@@ -52,6 +58,19 @@ export function useLocationTracking() {
     }
 
     let cancelled = false;
+    let lastPosition: { lat: number; lng: number } | null = null;
+
+    const sendPosition = (lat: number, lng: number) => {
+      updateLocation(lat, lng, activeDeliveryRef.current?.id).catch(() => {
+        // Échec silencieux — la position sera simplement mise à jour
+        // au prochain point GPS reçu, pas besoin de bloquer/alerter
+        // le livreur pour un souci réseau ponctuel.
+      });
+    };
+
+    const heartbeat = setInterval(() => {
+      if (lastPosition) sendPosition(lastPosition.lat, lastPosition.lng);
+    }, HEARTBEAT_INTERVAL_MS);
 
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -64,21 +83,18 @@ export function useLocationTracking() {
           distanceInterval: MIN_DISTANCE_METERS,
         },
         (position) => {
-          updateLocation(
-            position.coords.latitude,
-            position.coords.longitude,
-            activeDeliveryRef.current?.id
-          ).catch(() => {
-            // Échec silencieux — la position sera simplement mise à jour
-            // au prochain point GPS reçu, pas besoin de bloquer/alerter
-            // le livreur pour un souci réseau ponctuel.
-          });
+          lastPosition = {
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+          };
+          sendPosition(lastPosition.lat, lastPosition.lng);
         }
       );
     })();
 
     return () => {
       cancelled = true;
+      clearInterval(heartbeat);
       safeRemoveSubscription(watchSubscription.current);
       watchSubscription.current = null;
     };

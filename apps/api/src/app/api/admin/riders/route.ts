@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { UserRole } from "@golfeexpress/types";
 import { requireAuth, withErrorHandling } from "@/middleware/auth";
 import { prisma } from "@/lib/prisma";
+import { isRiderEffectivelyOnline } from "@/lib/riderPresence";
 
 /**
  * GET /api/admin/riders
@@ -22,8 +23,13 @@ async function getHandler(req: NextRequest) {
 
   // Champs Decimal -> nombres JS (sinon sérialisés en texte côté JSON,
   // cassant .toFixed()/calculs et le placement sur la carte).
+  // `isOnline` est recalculé : un livreur marqué en ligne mais sans signal
+  // de position récent (app fermée, connexion perdue) apparaît "Hors ligne"
+  // dans l'admin (voir riderPresence.ts). Affichage uniquement.
+  const now = new Date();
   const serialized = riders.map((r) => ({
     ...r,
+    isOnline: isRiderEffectivelyOnline(r, now),
     currentLat: r.currentLat !== null ? Number(r.currentLat) : null,
     currentLng: r.currentLng !== null ? Number(r.currentLng) : null,
     rating: r.rating !== null ? Number(r.rating) : null,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { UserRole } from "@golfeexpress/types";
 import { requireAuth, withErrorHandling } from "@/middleware/auth";
 import { prisma } from "@/lib/prisma";
+import { riderPresenceCutoff } from "@/lib/riderPresence";
 
 /**
  * GET /api/admin/live-riders
@@ -23,6 +24,9 @@ async function getHandler(req: NextRequest) {
       isOnline: true,
       currentLat: { not: null },
       currentLng: { not: null },
+      // Exclut les livreurs sans signal récent (app fermée sans passage
+      // hors ligne) — voir riderPresence.ts.
+      currentLocationUpdatedAt: { gte: riderPresenceCutoff() },
     },
     select: {
       id: true,
